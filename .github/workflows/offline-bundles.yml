@@ -39,7 +39,7 @@ jobs:
             uv_target: x86_64-pc-windows-msvc
             uv_ext: zip
             packs: "full,core,zh,neosca"
-          - os: macos-14
+          - os: macos-latest
             platform: macos-arm64
             uv_target: aarch64-apple-darwin
             uv_ext: tar.gz
@@ -92,7 +92,24 @@ jobs:
           else
             VENV_PY="$DATA_DIR/venv/bin/python"
           fi
-          uv pip install --python "$VENV_PY" --require-hashes -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cpu
+
+          if [ "${{ matrix.platform }}" = "macos-x64" ]; then
+            # PyTorch dropped Intel Mac (x86_64) wheels after 2.2.2; install the
+            # last official Intel Mac wheel set (torch 2.2.2 + numpy<2) cleanly.
+            uv pip install --python "$VENV_PY" \
+              "torch==2.2.2" "numpy<2" "stanza==1.11.1" "quansyn==0.1.2" \
+              "pandas<3" "ufal.udpipe==1.4.0.1" "neosca>=0.0.55" \
+              "nltk>=3.8" "conllu>=4.0"
+          elif [ "${{ matrix.platform }}" = "macos-arm64" ]; then
+            # macOS arm64 torch==2.11.0 is published directly on PyPI (not the CPU extra index).
+            uv pip install --python "$VENV_PY" --require-hashes -r requirements.lock
+          else
+            uv pip install --python "$VENV_PY" --require-hashes -r requirements.lock \
+              --index-strategy unsafe-best-match \
+              --extra-index-url https://download.pytorch.org/whl/cpu
+          fi
+
+          "$VENV_PY" -c "import torch, stanza, quansyn, ufal.udpipe; print('RUNTIME_IMPORT_OK', torch.__version__)"
           rm -rf "$DATA_DIR/uv-cache"
           echo '{"completedAt":"ci"}' > "$DATA_DIR/venv/.python_runtime.ready"
 
