@@ -100,10 +100,9 @@ jobs:
               "torch==2.2.2" "numpy<2" "stanza==1.11.1" "quansyn==0.1.2" \
               "pandas<3" "ufal.udpipe==1.4.0.1" "neosca>=0.0.55" \
               "nltk>=3.8" "conllu>=4.0"
-          elif [ "${{ matrix.platform }}" = "macos-arm64" ]; then
-            # macOS arm64 torch==2.11.0 is published directly on PyPI (not the CPU extra index).
-            uv pip install --python "$VENV_PY" --require-hashes -r requirements.lock
           else
+            # Windows, Linux, and macOS arm64 all match requirements.lock hashes
+            # compiled against PyPI + PyTorch CPU index.
             uv pip install --python "$VENV_PY" --require-hashes -r requirements.lock \
               --index-strategy unsafe-best-match \
               --extra-index-url https://download.pytorch.org/whl/cpu
