@@ -1,12 +1,10 @@
-import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const desktopDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const repoRoot = path.dirname(desktopDir);
 const staging = path.join(desktopDir, "resources");
-
-rmSync(staging, { recursive: true, force: true });
 
 function copyPythonTree(src, dest) {
   cpSync(src, dest, {
@@ -15,8 +13,23 @@ function copyPythonTree(src, dest) {
   });
 }
 
+function copyIfChanged(src, dest) {
+  if (existsSync(dest)) {
+    const a = statSync(src);
+    const b = statSync(dest);
+    if (a.size === b.size && Math.trunc(a.mtimeMs) === Math.trunc(b.mtimeMs)) {
+      return false;
+    }
+  }
+  cpSync(src, dest, { preserveTimestamps: true });
+  return true;
+}
+
+mkdirSync(staging, { recursive: true });
+
 // 1. Python backend (run_metrics + metric_modules + needed scripts + manifest + lock)
 const backend = path.join(staging, "backend");
+rmSync(backend, { recursive: true, force: true });
 mkdirSync(backend, { recursive: true });
 cpSync(path.join(repoRoot, "run_metrics.py"), path.join(backend, "run_metrics.py"));
 copyPythonTree(path.join(repoRoot, "metric_modules"), path.join(backend, "metric_modules"));
@@ -35,9 +48,11 @@ const appDist = path.join(repoRoot, "app", "dist");
 if (!existsSync(path.join(appDist, "index.html"))) {
   throw new Error("app/dist is missing; run 'npm run build --workspace app' first");
 }
-cpSync(appDist, path.join(staging, "app-dist"), { recursive: true });
+const stagedAppDist = path.join(staging, "app-dist");
+rmSync(stagedAppDist, { recursive: true, force: true });
+cpSync(appDist, stagedAppDist, { recursive: true });
 
-// 3. uv binary (bundled runtime installer)
+// 3. uv binary (bundled runtime installer) — incremental copy to avoid re-copying ~48 MB every build
 const binDir = path.join(staging, "bin");
 mkdirSync(binDir, { recursive: true });
 const uvName = process.platform === "win32" ? "uv.exe" : "uv";
@@ -46,15 +61,24 @@ const candidates = [
   path.join(repoRoot, ".venv", process.platform === "win32" ? "Scripts" : "bin", uvName),
 ].filter(Boolean);
 let copied = false;
+let reused = false;
 for (const src of candidates) {
   if (src && existsSync(src)) {
-    cpSync(src, path.join(binDir, uvName));
-    copied = true;
+    const dest = path.join(binDir, uvName);
+    if (copyIfChanged(src, dest)) {
+      copied = true;
+    } else {
+      reused = true;
+    }
     break;
   }
 }
-if (!copied) {
+if (!copied && !reused) {
   console.warn("[prepack] uv binary not found; the installer will lack a bundled uv");
 }
 
-console.log("[prepack] staged backend, app-dist and bin under", staging);
+console.log(
+  "[prepack] staged backend, app-dist and bin under",
+  staging,
+  reused ? "(reused unchanged uv binary)" : "",
+);

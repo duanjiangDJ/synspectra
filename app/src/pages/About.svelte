@@ -1,5 +1,12 @@
 <script lang="ts">
+  import { updateState } from "../lib/appState";
   import { locale, t } from "../lib/i18n";
+  import {
+    applyAppUpdate,
+    cancelAppUpdateDownload,
+    runUpdateCheck,
+    startAppUpdateDownload,
+  } from "../lib/updater";
 
   const isZh = $derived($locale === "zh-CN");
 
@@ -73,6 +80,80 @@
   <h2>{$t("nav.about")}</h2>
   <div class="about-brand">SynSpectra</div>
   <p class="muted">{$t("about.subtitle")}</p>
+
+  <div class="card">
+    <div class="resource-log-header">
+      <h3 class="card-title">{$t("update.title")}</h3>
+      <div class="button-row">
+        <button
+          type="button"
+          class="button small-button"
+          disabled={$updateState.checking || $updateState.status === "downloading"}
+          onclick={() => void runUpdateCheck(false)}
+        >
+          {$updateState.checking ? $t("update.checking") : $t("update.checkNow")}
+        </button>
+        {#if $updateState.status === "downloading"}
+          <button
+            type="button"
+            class="button small-button danger"
+            onclick={() => void cancelAppUpdateDownload()}
+          >
+            {$t("common.cancel")}
+          </button>
+        {:else if $updateState.status === "downloaded"}
+          <button
+            type="button"
+            class="button small-button primary"
+            onclick={() => void applyAppUpdate()}
+          >
+            {$t("update.installNow")}
+          </button>
+        {:else if $updateState.info?.hasUpdate}
+          <button
+            type="button"
+            class="button small-button primary"
+            onclick={() => void startAppUpdateDownload()}
+          >
+            {$t("update.downloadNow")}
+          </button>
+        {/if}
+      </div>
+    </div>
+    <p class="muted small">
+      {#if $updateState.info}
+        {$t("update.currentVersion", { version: "v" + $updateState.info.currentVersion })}
+        {#if $updateState.info.hasUpdate}
+          · {$t("update.latestVersion", { version: "v" + $updateState.info.latestVersion })}
+        {:else}
+          · {$t("update.upToDate")}
+        {/if}
+      {:else}
+        {$t("update.hint")}
+      {/if}
+    </p>
+    {#if $updateState.status === "downloading"}
+      <div class="progress-track resource-progress">
+        <div
+          class="progress-fill"
+          class:indeterminate={$updateState.total === 0}
+          style:width={$updateState.total > 0
+            ? `${Math.min(100, Math.round(($updateState.done / $updateState.total) * 100))}%`
+            : undefined}
+        ></div>
+      </div>
+      {#if $updateState.detail}
+        <p class="small muted">{$updateState.detail}</p>
+      {/if}
+    {:else if $updateState.status === "downloaded"}
+      <p class="small">{$t("update.readyToInstall")}</p>
+    {:else if $updateState.status === "error" && $updateState.detail}
+      <p class="small error-text">{$updateState.detail}</p>
+    {/if}
+    {#if $updateState.info?.hasUpdate && $updateState.info.releaseNotes}
+      <pre class="console-box resource-log-box">{$updateState.info.releaseNotes}</pre>
+    {/if}
+  </div>
 
   <div class="card">
     <p>{$t("about.description")}</p>

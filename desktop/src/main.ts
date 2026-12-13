@@ -17,7 +17,14 @@ const isSmoke = argv.has("--smoke");
 const isE2e = argv.has("--e2e");
 const isE2eInstall = argv.has("--e2e-install");
 const isHeadless = argv.has("--headless");
+const isInteractive = !isSmoke && !isE2e && !isE2eInstall && !isHeadless;
 const devUrl = process.env.SYN_METRICS_DEV_URL || null;
+
+// Trim unused Chromium background features to reduce idle RAM/CPU footprint.
+app.commandLine.appendSwitch(
+  "disable-features",
+  "HardwareMediaKeyHandling,MediaSessionService,Translate",
+);
 const screenshotPath = (() => {
   const index = process.argv.indexOf("--screenshot");
   return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : null;
@@ -151,7 +158,7 @@ function createWindow(ctx: DesktopContext, token: string): BrowserWindow {
     height: 760,
     minWidth: 900,
     minHeight: 620,
-    show: !isSmoke && !isE2e && !isE2eInstall && !screenshotPath,
+    show: false,
     autoHideMenuBar: true,
     backgroundColor: "#f6f7f9",
     title: "SynSpectra",
@@ -164,6 +171,12 @@ function createWindow(ctx: DesktopContext, token: string): BrowserWindow {
     },
   });
   mainWindow = win;
+
+  if (isInteractive && !screenshotPath) {
+    win.once("ready-to-show", () => {
+      win.show();
+    });
+  }
 
   if (process.platform === "darwin") {
     // Keep the macOS traffic lights pinned to the top-right corner.

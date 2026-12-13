@@ -4,9 +4,21 @@ import * as fs from "fs";
 import * as path from "path";
 import * as zlib from "zlib";
 
-import { startBootstrapRuntime } from "./bootstrap";
-import { resolveBackendPaths, type DesktopContext } from "./paths";
+import { cancelBootstrapRuntime, startBootstrapRuntime, type MirrorMode } from "./bootstrap";
+import { pythonRel, resolveBackendPaths, type DesktopContext } from "./paths";
+import {
+  cleanupPartialDownloads,
+  deleteResourceNative,
+  importOfflineBundleNative,
+  inspectResources,
+} from "./resources";
 import { Supervisor, type SpawnRequest } from "./supervisor";
+import {
+  cancelUpdateDownload,
+  checkForUpdates,
+  installDownloadedUpdate,
+  startUpdateDownload,
+} from "./updater";
 
 export interface CategoryInfo {
   name: string;
@@ -386,12 +398,14 @@ export function createMethodHandlers(options: {
       const requirements = String(params?.requirements ?? "");
       const pythonVersion = String(params?.pythonVersion ?? "3.11");
       const dataDir = String(params?.dataDir ?? ctx.defaultDataDir);
+      const mirror: MirrorMode = params?.mirror === "china" ? "china" : "official";
       if (!uvPath) throw new Error("uv is not available");
       startBootstrapRuntime({
         uvPath,
         requirements,
         pythonVersion,
         dataDir,
+        mirror,
         emitResource: (id, status, detail) =>
           emit({ type: "resource", id, status, detail }),
         emitError: (code, title, detail, suggestion) =>
@@ -399,6 +413,106 @@ export function createMethodHandlers(options: {
         logLine,
       });
       return null;
+    },
+
+    cancel_bootstrap: () => {
+      return cancelBootstrapRuntime();
+    },
+
+    inspect_resources: (params) => {
+      const dataDir = path.resolve(
+        typeof params?.dataDir === "string" && params.dataDir ? params.dataDir : ctx.defaultDataDir,
+      );
+      const repoVenvPython =
+        ctx.backendRoot && !ctx.packaged
+          ? (() => {
+              const candidate = path.join(ctx.backendRoot, ".venv", pythonRel());
+              return fs.existsSync(candidate) ? candidate : null;
+            })()
+          : null;
+      return inspectResources(dataDir, repoVenvPython);
+    },
+
+    delete_resource: (params) => {
+      const resourceId = String(params?.resourceId ?? "");
+      if (!resourceId) throw new Error("Missing resourceId");
+      const dataDir = path.resolve(
+        typeof params?.dataDir === "string" && params.dataDir ? params.dataDir : ctx.defaultDataDir,
+      );
+      deleteResourceNative(dataDir, resourceId, supervisor, cancelBootstrapRuntime);
+      const repoVenvPython =
+        ctx.backendRoot && !ctx.packaged
+          ? (() => {
+              const candidate = path.join(ctx.backendRoot, ".venv", pythonRel());
+              return fs.existsSync(candidate) ? candidate : null;
+            })()
+          : null;
+      return inspectResources(dataDir, repoVenvPython);
+    },
+
+    cleanup_partial_downloads: (params) => {
+      const dataDir = path.resolve(
+        typeof params?.dataDir === "string" && params.dataDir ? params.dataDir : ctx.defaultDataDir,
+      );
+      cleanupPartialDownloads(dataDir);
+      return null;
+    },
+
+    import_offline_bundle: async (params) => {
+      const bundlePath = String(params?.bundlePath ?? "");
+      if (!bundlePath) throw new Error("Missing bundlePath");
+      const dataDir = path.resolve(
+        typeof params?.dataDir === "string" && params.dataDir ? params.dataDir : ctx.defaultDataDir,
+      );
+      const repoVenvPython =
+        ctx.backendRoot && !ctx.packaged
+          ? (() => {
+              const candidate = path.join(ctx.backendRoot, ".venv", pythonRel());
+              return fs.existsSync(candidate) ? candidate : null;
+            })()
+          : null;
+      return importOfflineBundleNative({
+        bundlePath,
+        dataDir,
+        repoVenvPython,
+        emitResource: (id, status, detail) =>
+          emit({ type: "resource", id, status, detail }),
+        logLine,
+      });
+    },
+
+    check_update: async () => {
+      return checkForUpdates();
+    },
+
+    download_update: (params) => {
+      const downloadUrl = String(params?.downloadUrl ?? "");
+      const assetName = String(params?.assetName ?? "");
+      const assetSize = Number(params?.assetSize ?? 0) || 0;
+      const dataDir = path.resolve(
+        typeof params?.dataDir === "string" && params.dataDir ? params.dataDir : ctx.defaultDataDir,
+      );
+      const mirror: MirrorMode = params?.mirror === "official" ? "official" : "china";
+      if (!downloadUrl || !assetName) throw new Error("Missing update asset metadata");
+      startUpdateDownload({
+        downloadUrl,
+        assetName,
+        assetSize,
+        dataDir,
+        mirror,
+        emit,
+        logLine,
+      });
+      return null;
+    },
+
+    cancel_update: () => {
+      return cancelUpdateDownload();
+    },
+
+    install_update: async (params) => {
+      const filePath = typeof params?.filePath === "string" ? params.filePath : undefined;
+      return installDownloadedUpdate(filePath);
     },
   };
 }

@@ -1,10 +1,32 @@
 import { get, writable } from "svelte/store";
 
-import type { BackendPaths, CategoryInfo } from "./backend";
+import type { BackendPaths, CategoryInfo, UpdateInfo } from "./backend";
+
+export interface UpdateState {
+  checking: boolean;
+  info: UpdateInfo | null;
+  status: "idle" | "available" | "up_to_date" | "downloading" | "downloaded" | "error";
+  done: number;
+  total: number;
+  speedBps: number;
+  detail: string;
+  filePath: string | null;
+  dismissed: boolean;
+}
 
 const RESOURCE_DIR_KEY = "syntactic-metrics-resource-dir";
 const CATEGORY_LANGUAGES_KEY = "syntactic-metrics-category-languages";
 const DEFAULT_LANGUAGE_KEY = "syntactic-metrics-default-language";
+const MIRROR_MODE_KEY = "syntactic-metrics-mirror-mode";
+
+export type MirrorMode = "china" | "official";
+
+export interface ResourceProgress {
+  done: number;
+  total: number;
+  speedBps: number;
+  etaSec: number | null;
+}
 
 function readLanguageOverrides(key: string): Record<string, string> {
   if (typeof localStorage === "undefined") return {};
@@ -45,18 +67,33 @@ export const progress = writable<{
 } | null>(null);
 
 export const rawLogs = writable<string[]>([]);
+export const resourceLogs = writable<string[]>([]);
 export const resourceStatuses = writable<Record<string, string>>({});
-export const resourceProgress = writable<
-  Record<string, { done: number; total: number }>
->({});
+export const resourceDetails = writable<Record<string, string>>({});
+export const resourceProgress = writable<Record<string, ResourceProgress>>({});
 export const resourceErrors = writable<Record<string, string>>({});
 export const resourceReady = writable<Record<string, boolean>>({});
 /** True while a bulk install-all is in flight (items not started yet show 'queued'). */
 export const bulkInstalling = writable(false);
 /** In-flight resource child processes: childId -> human label ('Install all', 'Verify', ...). */
 export const resourceTasks = writable<Record<number, string>>({});
+/** Maps resourceId -> childId for single-resource cancellation. */
+export const resourceChildIds = writable<Record<string, number>>({});
+/** Child PIDs explicitly cancelled by the user so their exit event never reports success. */
+export const cancelledChildIds = new Set<number>();
 /** Set when the user asked for install-all while the Python runtime was still bootstrapping. */
 export const pendingInstallAll = writable(false);
+export const updateState = writable<UpdateState>({
+  checking: false,
+  info: null,
+  status: "idle",
+  done: 0,
+  total: 0,
+  speedBps: 0,
+  detail: "",
+  filePath: null,
+  dismissed: false,
+});
 export const resultFiles = writable<string[]>([]);
 
 export const corpusScan = writable<{
@@ -93,6 +130,19 @@ export function setResourceDir(dir: string): void {
     } else {
       localStorage.removeItem(RESOURCE_DIR_KEY);
     }
+  }
+}
+
+export const mirrorMode = writable<MirrorMode>(
+  typeof localStorage !== "undefined" && localStorage.getItem(MIRROR_MODE_KEY) === "official"
+    ? "official"
+    : "china",
+);
+
+export function setMirrorMode(mode: MirrorMode): void {
+  mirrorMode.set(mode);
+  if (typeof localStorage !== "undefined") {
+    localStorage.setItem(MIRROR_MODE_KEY, mode);
   }
 }
 

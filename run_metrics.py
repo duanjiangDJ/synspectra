@@ -7,7 +7,6 @@ import uuid
 
 from metric_modules.config import VALID_METHODS, apply_preset, load_config, resolve_language_profile, set_methods
 from metric_modules import event_logger
-from metric_modules.pipeline import run_pipeline
 
 
 def parse_methods(value: str) -> set[str]:
@@ -118,6 +117,9 @@ def main() -> None:
     methods = [name for name, enabled in config.get("methods", {}).items() if enabled]
     event_logger.task_start(task_id, preset=args.preset, methods=methods)
     try:
+        # Defer heavy ML imports until arguments and config are validated.
+        from metric_modules.pipeline import run_pipeline
+
         output_files = run_pipeline(config, base_dir=base_dir)
     except Exception as exc:
         event_logger.task_end(task_id, "error")

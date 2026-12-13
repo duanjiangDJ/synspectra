@@ -19,10 +19,12 @@
     "e2e": "npm run build && electron . --e2e",
     "e2e:install": "npm run build && electron . --e2e-install",
     "prepack:assets": "node scripts/prepack.mjs",
-    "dist:dir": "npm run build && npm run prepack:assets && electron-builder --dir",
-    "dist:win": "npm run build && npm run prepack:assets && electron-builder --win",
-    "dist:mac": "npm run build && npm run prepack:assets && electron-builder --mac",
-    "dist:linux": "npm run build && npm run prepack:assets && electron-builder --linux"
+    "dist:dir:fast": "electron-builder --dir",
+    "dist:win:fast": "electron-builder --win",
+    "dist:dir": "npm --prefix ../app run build && npm run build && npm run prepack:assets && electron-builder --dir",
+    "dist:win": "npm --prefix ../app run build && npm run build && npm run prepack:assets && electron-builder --win",
+    "dist:mac": "npm --prefix ../app run build && npm run build && npm run prepack:assets && electron-builder --mac",
+    "dist:linux": "npm --prefix ../app run build && npm run build && npm run prepack:assets && electron-builder --linux"
   },
   "dependencies": {
     "csv-parse": "^5.6.0",

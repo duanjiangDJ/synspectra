@@ -1,6 +1,8 @@
 import * as fs from "fs";
 import * as path from "path";
 
+import { isManagedVenvComplete } from "./resources";
+
 export interface BackendPaths {
   repo_root: string | null;
   default_data_dir: string;
@@ -57,8 +59,10 @@ export function resolveBackendPaths(
         return fs.existsSync(candidate) ? candidate : null;
       })()
     : null;
-  const packagedVenvPython = path.join(dataDir, "venv", pythonRel());
-  const venvPython = repoVenvPython ?? (fs.existsSync(packagedVenvPython) ? packagedVenvPython : null);
+  const packagedVenvDir = path.join(dataDir, "venv");
+  const packagedVenvPython = path.join(packagedVenvDir, pythonRel());
+  const venvPython =
+    repoVenvPython ?? (isManagedVenvComplete(packagedVenvDir) ? packagedVenvPython : null);
 
   const stanzaDir = path.join(dataDir, "stanza_resources");
   const javaDir = path.join(dataDir, "java");

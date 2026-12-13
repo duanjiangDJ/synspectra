@@ -10,5 +10,9 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    target: 'es2022',
+    cssMinify: true,
+    sourcemap: false,
+    reportCompressedSize: false,
   },
 })

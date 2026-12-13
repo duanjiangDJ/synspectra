@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from typing import Any, TextIO
 
 _mode = "text"
 _stream: TextIO = sys.stdout
 _task_id = ""
+_write_lock = threading.Lock()
 
 
 def configure(mode: str = "text", stream: TextIO | None = None) -> None:
@@ -24,16 +26,19 @@ def set_task_id(task_id: str) -> None:
 
 
 def _write_json(event: dict[str, Any]) -> None:
-    _stream.write(json.dumps(event, ensure_ascii=False) + "\n")
-    _stream.flush()
+    line = json.dumps(event, ensure_ascii=False) + "\n"
+    with _write_lock:
+        _stream.write(line)
+        _stream.flush()
 
 
 def human(message: str, end: str = "\n") -> None:
     """Write a line in human-readable mode; no-op in jsonl mode."""
     if _mode == "text":
-        _stream.write(message)
-        _stream.write(end)
-        _stream.flush()
+        with _write_lock:
+            _stream.write(message)
+            _stream.write(end)
+            _stream.flush()
 
 
 def log(level: str, message: str) -> None:

@@ -32,6 +32,27 @@ export interface CsvPreview {
   rows: string[][];
 }
 
+export interface ResourceInspection {
+  ready: Record<string, boolean>;
+  sizes: Record<string, number>;
+}
+
+export interface OfflineImportResult {
+  imported: string[];
+  inspection: ResourceInspection;
+}
+
+export interface UpdateInfo {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseUrl: string;
+  releaseNotes: string;
+  assetName: string | null;
+  assetSize: number;
+  downloadUrl: string | null;
+}
+
 export interface BootInfo {
   env: "desktop" | "web" | "test";
   platform: string;
@@ -60,8 +81,56 @@ export interface RpcMethods {
   spawn_backend: { params: { request: SpawnRequest }; result: number };
   kill_backend: { params: { childId: number }; result: null };
   bootstrap_runtime: {
-    params: { uvPath: string; requirements: string; pythonVersion: string; dataDir: string };
+    params: {
+      uvPath: string;
+      requirements: string;
+      pythonVersion: string;
+      dataDir: string;
+      mirror?: "china" | "official";
+    };
     result: null;
+  };
+  cancel_bootstrap: {
+    params: Record<string, never>;
+    result: boolean;
+  };
+  inspect_resources: {
+    params: { dataDir?: string };
+    result: ResourceInspection;
+  };
+  delete_resource: {
+    params: { resourceId: string; dataDir?: string };
+    result: ResourceInspection;
+  };
+  cleanup_partial_downloads: {
+    params: { dataDir?: string };
+    result: null;
+  };
+  import_offline_bundle: {
+    params: { bundlePath: string; dataDir?: string };
+    result: OfflineImportResult;
+  };
+  check_update: {
+    params: Record<string, never>;
+    result: UpdateInfo;
+  };
+  download_update: {
+    params: {
+      downloadUrl: string;
+      assetName: string;
+      assetSize: number;
+      dataDir?: string;
+      mirror?: "china" | "official";
+    };
+    result: null;
+  };
+  cancel_update: {
+    params: Record<string, never>;
+    result: boolean;
+  };
+  install_update: {
+    params: { filePath?: string };
+    result: boolean;
   };
 }
 

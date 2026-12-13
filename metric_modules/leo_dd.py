@@ -6,8 +6,7 @@ import os
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass
-
-from ufal.udpipe import Model, Pipeline, ProcessingError
+from typing import Any
 
 from .parallel import memory_info_gb
 
@@ -38,14 +37,16 @@ class DependencyRow:
 
 @dataclass(frozen=True)
 class UdpipePipeline:
-    model: Model
-    pipeline: Pipeline
+    model: Any
+    pipeline: Any
 
-    def process(self, text: str, error: ProcessingError) -> str:
+    def process(self, text: str, error: Any) -> str:
         return self.pipeline.process(text, error)
 
 
 def load_udpipe_pipeline(model_path: str = "C:/english-ewt-ud-2.4-190531.udpipe"):
+    from ufal.udpipe import Model, Pipeline
+
     model = Model.load(model_path)
     if model is None:
         raise FileNotFoundError(f"UDPipe model could not be loaded: {model_path}")
@@ -54,6 +55,8 @@ def load_udpipe_pipeline(model_path: str = "C:/english-ewt-ud-2.4-190531.udpipe"
 
 
 def annotate_text(text: str, pipeline) -> list[DependencyRow]:
+    from ufal.udpipe import ProcessingError
+
     error = ProcessingError()
     conllu = pipeline.process(text, error)
     if error.occurred():

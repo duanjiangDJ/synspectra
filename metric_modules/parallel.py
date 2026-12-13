@@ -90,6 +90,7 @@ def _init_worker(stanza_config: dict[str, Any], workers: int = 1) -> None:
             threads = max(1, int(env_threads))
         else:
             threads = max(1, min(8, (os.cpu_count() or 4) // max(1, workers)))
+        torch.set_grad_enabled(False)
         torch.set_num_threads(threads)
         try:
             torch.set_num_interop_threads(1)
@@ -170,25 +171,28 @@ def _parse_batch_worker(filepaths: list[str]) -> dict[str, str]:
     if current_batch:
         sub_batches.append(current_batch)
 
-    for sub in sub_batches:
-        if len(sub) == 1:
-            fp, text = sub[0]
-            try:
-                results[fp] = doc_to_conllu(_worker_nlp(text))
-            except Exception:
-                results[fp] = ""
-            continue
-        try:
-            docs = [stanza.Document([], text=text) for _, text in sub]
-            parsed_docs = _worker_nlp.bulk_process(docs)
-            for (fp, _), doc in zip(sub, parsed_docs):
-                results[fp] = doc_to_conllu(doc)
-        except Exception:
-            for fp, text in sub:
+    from .stanza_conllu import _inference_context
+
+    with _inference_context():
+        for sub in sub_batches:
+            if len(sub) == 1:
+                fp, text = sub[0]
                 try:
                     results[fp] = doc_to_conllu(_worker_nlp(text))
                 except Exception:
                     results[fp] = ""
+                continue
+            try:
+                docs = [stanza.Document([], text=text) for _, text in sub]
+                parsed_docs = _worker_nlp.bulk_process(docs)
+                for (fp, _), doc in zip(sub, parsed_docs):
+                    results[fp] = doc_to_conllu(doc)
+            except Exception:
+                for fp, text in sub:
+                    try:
+                        results[fp] = doc_to_conllu(_worker_nlp(text))
+                    except Exception:
+                        results[fp] = ""
     return results
 
 

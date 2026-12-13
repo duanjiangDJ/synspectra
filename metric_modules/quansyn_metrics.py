@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from quansyn.depval import DepValAnalyzer
-
 from . import event_logger
 
 
@@ -25,6 +23,8 @@ QUANSYN_RENAME_MAP = {
 
 def compute_quansyn_text_metrics(conllu_str: str) -> dict[str, float | str]:
     try:
+        from quansyn.depval import DepValAnalyzer
+
         analyzer = DepValAnalyzer(conllu_str)
         text_metrics = analyzer.calculate_text_metrics(metrics=QUANSYN_METRICS)
     except Exception as exc:

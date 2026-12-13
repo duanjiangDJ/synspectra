@@ -3,20 +3,30 @@ import { get } from "svelte/store";
 import {
   backendPaths,
   bulkInstalling,
+  cancelledChildIds,
+  mirrorMode,
   pendingInstallAll,
+  resourceChildIds,
+  resourceDetails,
   resourceDir,
+  resourceErrors,
+  resourceProgress,
   resourceReady,
   resourceStatuses,
   resourceTasks,
 } from "./appState";
 import {
   bootstrapRuntime,
+  cancelBootstrap,
+  cleanupPartialDownloads,
+  deleteResource,
   getBackendPaths,
-  pathExists,
+  importOfflineBundleRpc,
+  inspectResources,
+  killBackend,
   spawnBackend,
   type SpawnRequest,
 } from "./backend";
-import { leoModelPath, stanzaModelDir } from "./languages";
 import { addToast } from "./ui";
 
 function buildRequest(script: string, args: string[]): SpawnRequest {
@@ -25,6 +35,7 @@ function buildRequest(script: string, args: string[]): SpawnRequest {
     throw new Error("Python runtime is not installed yet.");
   }
   const dataDir = get(resourceDir) || paths.data_dir;
+  const mirror = get(mirrorMode);
   return {
     program: paths.venv_python,
     args: [
@@ -35,6 +46,8 @@ function buildRequest(script: string, args: string[]): SpawnRequest {
       paths.manifest,
       "--log-format",
       "jsonl",
+      "--mirror",
+      mirror,
       ...args,
     ],
     env: { ...(paths.env ?? {}), PYTHONUTF8: "1" },
@@ -45,9 +58,14 @@ function buildRequest(script: string, args: string[]): SpawnRequest {
 export async function trackResourceChild(
   label: string,
   request: SpawnRequest,
-): Promise<void> {
+  resourceId?: string,
+): Promise<number> {
   const childId = await spawnBackend(request);
   resourceTasks.update((items) => ({ ...items, [childId]: label }));
+  if (resourceId) {
+    resourceChildIds.update((items) => ({ ...items, [resourceId]: childId }));
+  }
+  return childId;
 }
 
 function markStatus(id: string, status: string): void {
@@ -62,7 +80,88 @@ export async function installResource(resourceId: string): Promise<void> {
   await trackResourceChild(
     "Install " + resourceId,
     buildRequest(paths.resource_manager, ["install", resourceId]),
+    resourceId,
   );
+}
+
+const BUSY_STATUSES = new Set([
+  "connecting",
+  "downloading",
+  "verifying",
+  "extracting",
+  "installing",
+  "queued",
+]);
+
+export async function cancelResourceDownload(resourceId: string): Promise<void> {
+  const dataDir = get(resourceDir) || get(backendPaths)?.data_dir;
+  if (resourceId === "python") {
+    await cancelBootstrap();
+    markStatus("python", "not_installed");
+    clearBulkState();
+    await cleanupPartialDownloads(dataDir || undefined).catch(() => {});
+    await refreshResourceReadiness();
+    addToast("info", "Download cancelled");
+    return;
+  }
+  const childMap = get(resourceChildIds);
+  const childId = childMap[resourceId];
+  if (childId !== undefined) {
+    cancelledChildIds.add(childId);
+    await killBackend(childId);
+    resourceTasks.update((items) => {
+      const next = { ...items };
+      delete next[childId];
+      return next;
+    });
+    resourceChildIds.update((items) => {
+      const next = { ...items };
+      delete next[resourceId];
+      return next;
+    });
+  } else {
+    await cancelAllDownloads();
+    return;
+  }
+  await cleanupPartialDownloads(dataDir || undefined).catch(() => {});
+  markStatus(resourceId, "not_installed");
+  resourceDetails.update((items) => {
+    const next = { ...items };
+    delete next[resourceId];
+    return next;
+  });
+  resourceProgress.update((items) => {
+    const next = { ...items };
+    delete next[resourceId];
+    return next;
+  });
+  await refreshResourceReadiness();
+  addToast("info", "Download cancelled");
+}
+
+export async function cancelAllDownloads(): Promise<void> {
+  const dataDir = get(resourceDir) || get(backendPaths)?.data_dir;
+  await cancelBootstrap().catch(() => false);
+  const tasks = get(resourceTasks);
+  for (const childId of Object.keys(tasks).map(Number)) {
+    cancelledChildIds.add(childId);
+    await killBackend(childId).catch(() => {});
+  }
+  resourceTasks.set({});
+  resourceChildIds.set({});
+  clearBulkState();
+  await cleanupPartialDownloads(dataDir || undefined).catch(() => {});
+  resourceStatuses.update((items) => {
+    const next = { ...items };
+    for (const [id, status] of Object.entries(next)) {
+      if (BUSY_STATUSES.has(status)) next[id] = "not_installed";
+    }
+    return next;
+  });
+  resourceDetails.set({});
+  resourceProgress.set({});
+  await refreshResourceReadiness();
+  addToast("info", "Download cancelled");
 }
 
 /** Resets every bulk-install marker so the UI can never stay locked. */
@@ -134,32 +233,63 @@ export async function verifyResources(): Promise<void> {
 }
 
 export async function importOfflineBundle(bundlePath: string): Promise<void> {
-  const paths = get(backendPaths);
-  if (!paths?.venv_python || !paths.resource_manager || !paths.manifest) return;
-  await trackResourceChild(
-    "Offline import",
-    buildRequest(paths.resource_manager, ["offline-import", bundlePath]),
-  );
+  const dataDir = get(resourceDir) || get(backendPaths)?.data_dir || undefined;
+  addToast("info", "Importing offline bundle…", 4000);
+  try {
+    const result = await importOfflineBundleRpc(bundlePath, dataDir);
+    resourceReady.set(result.inspection.ready);
+    const freshPaths = await getBackendPaths(dataDir);
+    backendPaths.set(freshPaths);
+    addToast(
+      "success",
+      `Offline import completed (${result.imported.join(", ")})`,
+      5000,
+    );
+  } catch (err) {
+    addToast("error", "Offline import failed: " + String(err).slice(0, 260), 8000);
+  }
 }
 
 export async function uninstallResource(resourceId: string): Promise<void> {
-  const paths = get(backendPaths);
-  if (!paths?.venv_python || !paths.resource_manager || !paths.manifest) return;
+  const dataDir = get(resourceDir) || get(backendPaths)?.data_dir || undefined;
   markStatus(resourceId, "installing");
-  await trackResourceChild(
-    "Uninstall " + resourceId,
-    buildRequest(paths.resource_manager, ["uninstall", resourceId]),
-  );
+  try {
+    const inspection = await deleteResource(resourceId, dataDir);
+    resourceReady.set(inspection.ready);
+    resourceStatuses.update((items) => {
+      const next = { ...items };
+      delete next[resourceId];
+      return next;
+    });
+    resourceDetails.update((items) => {
+      const next = { ...items };
+      delete next[resourceId];
+      return next;
+    });
+    resourceErrors.update((items) => {
+      const next = { ...items };
+      delete next[resourceId];
+      return next;
+    });
+    resourceProgress.update((items) => {
+      const next = { ...items };
+      delete next[resourceId];
+      return next;
+    });
+    const freshPaths = await getBackendPaths(dataDir);
+    backendPaths.set(freshPaths);
+    addToast("success", resourceId + " uninstalled", 3000);
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    resourceErrors.update((items) => ({ ...items, [resourceId]: detail }));
+    markStatus(resourceId, "error");
+    addToast("error", "Uninstall failed: " + detail.slice(0, 240), 8000);
+    await refreshResourceReadiness();
+  }
 }
 
 export async function uninstallPythonRuntime(): Promise<void> {
-  const paths = get(backendPaths);
-  if (!paths?.venv_python || !paths.resource_manager || !paths.manifest) return;
-  markStatus("python", "installing");
-  await trackResourceChild(
-    "Uninstall python_runtime",
-    buildRequest(paths.resource_manager, ["uninstall", "python_runtime"]),
-  );
+  await uninstallResource("python");
 }
 
 export async function bootstrapPythonRuntime(): Promise<void> {
@@ -179,6 +309,7 @@ export async function bootstrapPythonRuntime(): Promise<void> {
       paths.requirements_lock,
       "3.11",
       dataDir,
+      get(mirrorMode),
     );
   } catch (err) {
     markStatus("python", "error");
@@ -187,35 +318,28 @@ export async function bootstrapPythonRuntime(): Promise<void> {
 }
 
 /**
- * Detect which resources are installed and publish them to the resourceReady
- * store. The Config page uses the same store to gate methods whose resources
- * are missing, and the Resources page uses it for status display.
+ * Detect which resources are genuinely complete and publish them to the
+ * resourceReady store via the desktop carrier's inspect_resources RPC.
  */
 export async function refreshResourceReadiness(): Promise<void> {
   const paths = get(backendPaths);
-  if (!paths) {
+  const dataDir = get(resourceDir) || paths?.data_dir || undefined;
+  try {
+    const inspection = await inspectResources(dataDir);
+    resourceReady.set(inspection.ready);
+    // Never leave a stale "ready" status badge when disk inspection says not ready.
+    resourceStatuses.update((items) => {
+      const next = { ...items };
+      for (const [id, status] of Object.entries(next)) {
+        if (status === "ready" && !inspection.ready[id]) {
+          delete next[id];
+        }
+      }
+      return next;
+    });
+  } catch {
     resourceReady.set({});
-    return;
   }
-  const stanzaRoot = paths.env?.STANZA_RESOURCES_DIR ?? "";
-  const modelsDir = paths.data_dir + "/models";
-  const targets: Record<string, string | null> = {
-    python: paths.venv_python,
-    // Each language lives in its own sub-directory, so a missing English model
-    // cannot be masked by an installed Chinese one.
-    stanza_model: stanzaRoot ? stanzaModelDir(stanzaRoot, "en") : null,
-    stanza_model_zh: stanzaRoot ? stanzaModelDir(stanzaRoot, "zh") : null,
-    udpipe_model: leoModelPath(modelsDir, "en"),
-    udpipe_model_zh: leoModelPath(modelsDir, "zh"),
-    jre: paths.data_dir + "/java",
-    stanford_parser: paths.data_dir + "/stanford/parser",
-    stanford_tregex: paths.data_dir + "/stanford/tregex",
-  };
-  const next: Record<string, boolean> = {};
-  for (const [id, target] of Object.entries(targets)) {
-    next[id] = target ? await pathExists(target) : false;
-  }
-  resourceReady.set(next);
 }
 
 /** Resource ids required by each metric method. */

@@ -3,6 +3,7 @@ import { get } from "svelte/store";
 import {
   backendPaths,
   bulkInstalling,
+  cancelledChildIds,
   pendingInstallAll,
   resourceDir,
   categories,
@@ -19,7 +20,10 @@ import {
   methods,
   progress,
   rawLogs,
+  resourceChildIds,
+  resourceDetails,
   resourceErrors,
+  resourceLogs,
   resourceProgress,
   resourceStatuses,
   resourceTasks,
@@ -27,6 +31,7 @@ import {
   resultFiles,
   sourceDir,
   taskRunning,
+  updateState,
 } from "./appState";
 import {
   getBackendPaths,
@@ -53,9 +58,35 @@ import {
 import { addToast } from "./ui";
 
 let listening = false;
+const speedSamples = new Map<string, { lastDone: number; lastAt: number; speedBps: number }>();
 
 function appendRaw(line: string): void {
   rawLogs.update((items) => [...items.slice(-399), line]);
+}
+
+function appendResourceLog(line: string): void {
+  const trimmed = line.trim();
+  if (!trimmed) return;
+  resourceLogs.update((items) => [...items.slice(-119), trimmed]);
+}
+
+function updateSpeedSample(id: string, done: number, total: number): { speedBps: number; etaSec: number | null } {
+  const now = performance.now();
+  const prev = speedSamples.get(id);
+  let speedBps = prev?.speedBps ?? 0;
+  if (prev && done >= prev.lastDone) {
+    const dtSec = (now - prev.lastAt) / 1000;
+    if (dtSec >= 0.15) {
+      const instant = (done - prev.lastDone) / dtSec;
+      speedBps = speedBps > 0 ? speedBps * 0.7 + instant * 0.3 : instant;
+      speedSamples.set(id, { lastDone: done, lastAt: now, speedBps });
+    }
+  } else {
+    speedSamples.set(id, { lastDone: done, lastAt: now, speedBps: 0 });
+  }
+  const remaining = total > done ? total - done : 0;
+  const etaSec = speedBps > 1024 && remaining > 0 ? Math.ceil(remaining / speedBps) : null;
+  return { speedBps, etaSec };
 }
 
 function refreshResults(): void {
@@ -66,19 +97,11 @@ function refreshResults(): void {
     .catch(() => {});
 }
 
-function mapResourceStatus(status: string, hasBytes: boolean): string {
-  if (status === "downloading") {
-    // The uv bootstrap reports downloading without byte counts; "下载中" is
-    // the honest status there, "connecting" only when the backend says so.
-    return "downloading";
-  }
-  if (
-    status === "verifying" ||
-    status === "extracting" ||
-    status === "installing"
-  ) {
-    return "installing";
-  }
+function mapResourceStatus(status: string): string {
+  if (status === "downloading") return "downloading";
+  if (status === "verifying") return "verifying";
+  if (status === "extracting") return "extracting";
+  if (status === "installing") return "installing";
   return status;
 }
 
@@ -119,6 +142,59 @@ export function startListening(): void {
         category: stage === "category" ? message.replace(/^Starting to process category:\s*/i, "").trim() : current?.category ?? "",
         stageMessage: message,
       }));
+    } else if (event.type === "update") {
+      const status = String(event.status ?? "");
+      const detail = String(event.detail ?? "");
+      if (status === "downloading") {
+        const done = Number(event.bytes_done ?? 0);
+        const total = Number(event.bytes_total ?? 0);
+        const { speedBps } = updateSpeedSample("__app_update__", done, total);
+        updateState.update((cur) => ({
+          ...cur,
+          status: "downloading",
+          done,
+          total,
+          speedBps,
+          detail,
+        }));
+      } else if (status === "downloaded") {
+        speedSamples.delete("__app_update__");
+        const done = Number(event.bytes_done ?? 0);
+        const total = Number(event.bytes_total ?? done);
+        updateState.update((cur) => ({
+          ...cur,
+          status: "downloaded",
+          done,
+          total,
+          speedBps: 0,
+          detail,
+          filePath: String(event.file_path ?? ""),
+        }));
+        addToast("success", "Update downloaded and ready to install", 5000);
+      } else if (status === "cancelled") {
+        speedSamples.delete("__app_update__");
+        updateState.update((cur) => ({
+          ...cur,
+          status: cur.info?.hasUpdate ? "available" : "idle",
+          done: 0,
+          total: 0,
+          speedBps: 0,
+          detail: "",
+          filePath: null,
+        }));
+      } else if (status === "error") {
+        speedSamples.delete("__app_update__");
+        updateState.update((cur) => ({
+          ...cur,
+          status: "error",
+          speedBps: 0,
+          detail,
+        }));
+        addToast("error", "Update failed: " + detail.slice(0, 240), 8000);
+      }
+    } else if (event.type === "log") {
+      const message = String(event.message ?? "");
+      if (message) appendResourceLog(message);
     } else if (event.type === "resource") {
       // The shell bootstraps the managed runtime under "python_runtime";
       // the UI exposes the same resource as "python".
@@ -130,10 +206,22 @@ export function startListening(): void {
         event.bytes_done !== undefined && event.bytes_total !== undefined;
       resourceStatuses.update((items) => ({
         ...items,
-        [id]: mapResourceStatus(status, hasBytes),
+        [id]: mapResourceStatus(status),
       }));
+      if (detail && status !== "ready" && status !== "not_installed") {
+        resourceDetails.update((items) => ({ ...items, [id]: detail }));
+      } else if (status === "ready" || status === "not_installed") {
+        speedSamples.delete(id);
+        resourceDetails.update((items) => {
+          const next = { ...items };
+          delete next[id];
+          return next;
+        });
+      }
       if (status === "download_failed" || status === "install_failed") {
+        speedSamples.delete(id);
         resourceErrors.update((items) => ({ ...items, [id]: detail }));
+        appendResourceLog(`[error] ${id}: ${detail}`);
         addToast("error", id + ": " + detail.slice(0, 300), 8000);
       } else if (status === "ready") {
         resourceErrors.update((items) => {
@@ -141,6 +229,7 @@ export function startListening(): void {
           delete next[id];
           return next;
         });
+        appendResourceLog(`[ready] ${id}`);
         addToast("success", id + " ready", 3000);
         void refreshResourceReadiness();
         if (id === "python") {
@@ -165,16 +254,24 @@ export function startListening(): void {
           delete next[id];
           return next;
         });
+        if (status === "not_installed" && id === "python") {
+          clearBulkState();
+        }
       }
-      resourceProgress.update((items) => ({
-        ...items,
-        [id]: hasBytes
-          ? {
-              done: Number(event.bytes_done),
-              total: Number(event.bytes_total),
-            }
-          : { done: 0, total: 0 },
-      }));
+      if (hasBytes) {
+        const done = Number(event.bytes_done);
+        const total = Number(event.bytes_total);
+        const { speedBps, etaSec } = updateSpeedSample(id, done, total);
+        resourceProgress.update((items) => ({
+          ...items,
+          [id]: { done, total, speedBps, etaSec },
+        }));
+      } else {
+        resourceProgress.update((items) => ({
+          ...items,
+          [id]: { done: 0, total: 0, speedBps: 0, etaSec: null },
+        }));
+      }
     } else if (event.type === "corpus") {
       if (event.event === "scan") {
         corpusScan.set({
@@ -215,6 +312,7 @@ export function startListening(): void {
       }
     } else if (event.type === "child" && event.event === "exit") {
       const childId = Number(event.child_id ?? -1);
+      const wasCancelled = cancelledChildIds.delete(childId);
       const tasks = get(resourceTasks);
       const label = tasks[childId];
       if (label) {
@@ -223,12 +321,21 @@ export function startListening(): void {
           delete next[childId];
           return next;
         });
-        const code = event.code === null ? null : Number(event.code);
-        addToast(
-          code === 0 || code === null ? "success" : "error",
-          label + (code === 0 || code === null ? " finished" : " failed"),
-          6000,
-        );
+        resourceChildIds.update((items) => {
+          const next = { ...items };
+          for (const [rid, cid] of Object.entries(next)) {
+            if (cid === childId) delete next[rid];
+          }
+          return next;
+        });
+        if (!wasCancelled) {
+          const code = event.code === null ? null : Number(event.code);
+          if (code === 0) {
+            addToast("success", label + " finished", 5000);
+          } else {
+            addToast("error", label + " failed", 6000);
+          }
+        }
       } else if (get(bulkInstalling) && Object.keys(tasks).length === 0) {
         // Safety net for a missed registration race: never leave the UI
         // stuck in a bulk-installing state.
@@ -248,7 +355,9 @@ export function startListening(): void {
         resourceStatuses.update((items) => {
           const next = { ...items };
           for (const key of Object.keys(next)) {
-            if (next[key] === "queued") delete next[key];
+            if (next[key] === "queued" || (wasCancelled && next[key] !== "ready")) {
+              delete next[key];
+            }
           }
           return next;
         });

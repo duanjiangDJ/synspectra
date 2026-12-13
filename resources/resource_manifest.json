@@ -9,8 +9,15 @@
       "language": "en",
       "package": "default",
       "processors": "tokenize,pos,lemma,depparse",
-      "resources_url": "https://gh-proxy.com/https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main",
+      "resources_url": "https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main",
+      "resources_url_mirrors": [
+        "https://gh-proxy.com/https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main",
+        "https://ghfast.top/https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main"
+      ],
       "model_url": "https://huggingface.co/stanfordnlp/stanza-{lang}/resolve/v{resources_version}/models/{filename}",
+      "model_url_mirrors": [
+        "https://hf-mirror.com/stanfordnlp/stanza-{lang}/resolve/v{resources_version}/models/{filename}"
+      ],
       "target": "stanza_resources"
     },
     "stanza_model_zh": {
@@ -20,8 +27,15 @@
       "language": "zh-hans",
       "package": "default_fast",
       "processors": "tokenize,pos,lemma,depparse",
-      "resources_url": "https://gh-proxy.com/https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main",
-      "model_url": "https://hf-mirror.com/stanfordnlp/stanza-{lang}/resolve/v{resources_version}/models/{filename}",
+      "resources_url": "https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main",
+      "resources_url_mirrors": [
+        "https://gh-proxy.com/https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main",
+        "https://ghfast.top/https://raw.githubusercontent.com/stanfordnlp/stanza-resources/main"
+      ],
+      "model_url": "https://huggingface.co/stanfordnlp/stanza-{lang}/resolve/v{resources_version}/models/{filename}",
+      "model_url_mirrors": [
+        "https://hf-mirror.com/stanfordnlp/stanza-{lang}/resolve/v{resources_version}/models/{filename}"
+      ],
       "target": "stanza_resources"
     },
     "udpipe_model": {
@@ -32,6 +46,7 @@
         "all": "https://raw.githubusercontent.com/jwijffels/udpipe.models.ud.2.4/master/inst/udpipe-ud-2.4-190531/english-ewt-ud-2.4-190531.udpipe"
       },
       "mirrors": [
+        "https://gh-proxy.com/https://raw.githubusercontent.com/jwijffels/udpipe.models.ud.2.4/master/inst/udpipe-ud-2.4-190531/english-ewt-ud-2.4-190531.udpipe",
         "https://ghfast.top/https://raw.githubusercontent.com/jwijffels/udpipe.models.ud.2.4/master/inst/udpipe-ud-2.4-190531/english-ewt-ud-2.4-190531.udpipe"
       ],
       "sha256": "6f8844529c49368b0e9cca3012ba6777178df6a4d299c32e87e2fcb45f719fc1",
@@ -47,6 +62,7 @@
         "all": "https://raw.githubusercontent.com/jwijffels/udpipe.models.ud.2.4/master/inst/udpipe-ud-2.4-190531/chinese-gsd-ud-2.4-190531.udpipe"
       },
       "mirrors": [
+        "https://gh-proxy.com/https://raw.githubusercontent.com/jwijffels/udpipe.models.ud.2.4/master/inst/udpipe-ud-2.4-190531/chinese-gsd-ud-2.4-190531.udpipe",
         "https://ghfast.top/https://raw.githubusercontent.com/jwijffels/udpipe.models.ud.2.4/master/inst/udpipe-ud-2.4-190531/chinese-gsd-ud-2.4-190531.udpipe"
       ],
       "sha256": "075f9d7ba156fcdc204f914783395f88d663cf521154ba388db703c29ce956b1",
@@ -66,15 +82,19 @@
       },
       "mirrors": {
         "windows-x64": [
+          "https://gh-proxy.com/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_x64_windows_hotspot_17.0.20_8.zip",
           "https://ghfast.top/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_x64_windows_hotspot_17.0.20_8.zip"
         ],
         "macos-arm64": [
+          "https://gh-proxy.com/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_aarch64_mac_hotspot_17.0.20_8.tar.gz",
           "https://ghfast.top/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_aarch64_mac_hotspot_17.0.20_8.tar.gz"
         ],
         "macos-x64": [
+          "https://gh-proxy.com/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_x64_mac_hotspot_17.0.20_8.tar.gz",
           "https://ghfast.top/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_x64_mac_hotspot_17.0.20_8.tar.gz"
         ],
         "linux-x64": [
+          "https://gh-proxy.com/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_x64_linux_hotspot_17.0.20_8.tar.gz",
           "https://ghfast.top/https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jre_x64_linux_hotspot_17.0.20_8.tar.gz"
         ]
       },

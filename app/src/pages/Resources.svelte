@@ -5,13 +5,18 @@
   import {
     backendPaths,
     bulkInstalling,
+    mirrorMode,
+    resourceDetails,
     resourceDir,
     resourceErrors,
+    resourceLogs,
     resourceProgress,
     resourceReady,
     resourceStatuses,
     resourceTasks,
+    setMirrorMode,
     setResourceDir,
+    type ResourceProgress,
   } from "../lib/appState";
   import {
     chooseDirectory,
@@ -21,6 +26,8 @@
   import { t } from "../lib/i18n";
   import {
     bootstrapPythonRuntime,
+    cancelAllDownloads,
+    cancelResourceDownload,
     importOfflineBundle,
     installAllResources,
     installResource,
@@ -74,12 +81,32 @@
 
   let loaded = $state(false);
   let detecting = $state(false);
+  let showLogs = $state(false);
 
-  function formatProgress(value: { done: number; total: number }): string {
-    const mb = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(2);
+  function formatSpeed(bps: number): string {
+    if (bps >= 1024 * 1024) return (bps / (1024 * 1024)).toFixed(1) + " MB/s";
+    if (bps >= 1024) return (bps / 1024).toFixed(0) + " KB/s";
+    return "";
+  }
+
+  function formatEta(seconds: number | null): string {
+    if (seconds === null || seconds <= 0) return "";
+    if (seconds < 60) return seconds + "s";
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return mins + "m " + secs + "s";
+  }
+
+  function formatProgress(value: ResourceProgress): string {
+    const mb = (bytes: number): string => (bytes / (1024 * 1024)).toFixed(1);
     const percent =
-      value.total > 0 ? ((value.done / value.total) * 100).toFixed(2) : "0.00";
-    return mb(value.done) + " MB / " + mb(value.total) + " MB (" + percent + "%)";
+      value.total > 0 ? Math.min(100, (value.done / value.total) * 100).toFixed(1) : "0.0";
+    const parts = [`${mb(value.done)} / ${mb(value.total)} MB (${percent}%)`];
+    const speed = formatSpeed(value.speedBps);
+    if (speed) parts.push(speed);
+    const eta = formatEta(value.etaSec);
+    if (eta) parts.push($t("resources.eta", { time: eta }));
+    return parts.join(" · ");
   }
 
   async function loadPaths(): Promise<void> {
@@ -141,33 +168,48 @@
   }
 
   function isBusy(status: string): boolean {
-    return ["connecting", "downloading", "installing", "queued"].includes(status);
+    return [
+      "connecting",
+      "downloading",
+      "verifying",
+      "extracting",
+      "installing",
+      "queued",
+    ].includes(status);
+  }
+
+  function isFailed(status: string): boolean {
+    return ["download_failed", "install_failed", "error"].includes(status);
+  }
+
+  function statusClass(status: string): string {
+    if (status === "ready") return "status-ready";
+    if (status === "queued") return "status-queued";
+    if (isFailed(status)) return "status-error";
+    if (isBusy(status)) return "status-active";
+    return "neutral";
   }
 
   function anyTaskInFlight(): boolean {
-    return Object.keys($resourceTasks).length > 0 || $bulkInstalling;
+    return (
+      Object.keys($resourceTasks).length > 0 ||
+      $bulkInstalling ||
+      isBusy(statusFor("python"))
+    );
   }
 
   async function handleAction(item: ResourceItem): Promise<void> {
     const current = statusFor(item.id);
-    if (isBusy(current)) return;
+    if (isBusy(current)) {
+      await cancelResourceDownload(item.id);
+      return;
+    }
     if (current === "ready") {
       if (item.id === "python") {
         await uninstallPythonRuntime();
       } else {
         await uninstallResource(item.id);
       }
-      resourceStatuses.update((items) => {
-        const next = { ...items };
-        delete next[item.id];
-        return next;
-      });
-      resourceProgress.update((items) => {
-        const next = { ...items };
-        delete next[item.id];
-        return next;
-      });
-      await detect();
       return;
     }
     if (item.id === "python") {
@@ -194,6 +236,32 @@
       </button>
     </div>
     <p class="muted small">{$t("resources.pathHint")}</p>
+
+    <div class="mirror-row">
+      <span class="mirror-label">{$t("resources.mirrorSource")}</span>
+      <div class="segmented">
+        <button
+          type="button"
+          class="segment"
+          class:active={$mirrorMode === "china"}
+          disabled={anyTaskInFlight()}
+          onclick={() => setMirrorMode("china")}
+        >
+          {$t("resources.mirrorChina")}
+        </button>
+        <button
+          type="button"
+          class="segment"
+          class:active={$mirrorMode === "official"}
+          disabled={anyTaskInFlight()}
+          onclick={() => setMirrorMode("official")}
+        >
+          {$t("resources.mirrorOfficial")}
+        </button>
+      </div>
+      <span class="muted small">{$t("resources.mirrorHint")}</span>
+    </div>
+
     <div class="button-row">
       <button
         type="button"
@@ -205,6 +273,17 @@
       >
         {$t("resources.installAll")}
       </button>
+      {#if anyTaskInFlight()}
+        <button
+          type="button"
+          class="button danger"
+          onclick={() => {
+            void cancelAllDownloads();
+          }}
+        >
+          {$t("resources.cancelAll")}
+        </button>
+      {/if}
       <button
         type="button"
         class="button"
@@ -218,7 +297,7 @@
       <button
         type="button"
         class="button"
-        disabled={!loaded || !$backendPaths?.venv_python || anyTaskInFlight()}
+        disabled={!loaded || anyTaskInFlight()}
         onclick={importOffline}
       >
         {$t("resources.offlineImport")}
@@ -233,40 +312,110 @@
     <div class="card">
       <h3 class="card-title">{$t(group.groupKey)}</h3>
       {#each group.items as item (item.id)}
-        <div class="resource-row">
-          <span>{$t(item.key)}</span>
-          <span class="status-tag neutral">{$t("resources.status." + statusFor(item.id))}</span>
-          {#if $resourceProgress[item.id]?.total > 0}
-            <span class="small muted">{formatProgress($resourceProgress[item.id])}</span>
-            <div class="progress-track small-progress">
-              <div
-                class="progress-fill"
-                style:width="{Math.round(
-                  ($resourceProgress[item.id].done /
-                    $resourceProgress[item.id].total) *
-                    100,
-                )}%"
-              ></div>
+        {@const status = statusFor(item.id)}
+        {@const prog = $resourceProgress[item.id]}
+        {@const detail = $resourceDetails[item.id]}
+        {@const errMsg = $resourceErrors[item.id]}
+        <div class="resource-item">
+          <div class="resource-head">
+            <span class="resource-name">{$t(item.key)}</span>
+            <span class="status-tag {statusClass(status)}">
+              {$t("resources.status." + status)}
+            </span>
+            {#if item.installable}
+              <button
+                type="button"
+                class="button small-button"
+                class:danger={status === "ready" || isBusy(status)}
+                disabled={detecting && status === "connecting"}
+                onclick={() => handleAction(item)}
+              >
+                {#if isBusy(status)}
+                  {$t("common.cancel")}
+                {:else if status === "ready"}
+                  {$t("resources.delete")}
+                {:else if isFailed(status)}
+                  {$t("resources.retry")}
+                {:else}
+                  {$t("resources.install")}
+                {/if}
+              </button>
+            {/if}
+          </div>
+
+          {#if (prog && prog.total > 0) || (isBusy(status) && status !== "queued") || detail || errMsg}
+            <div class="resource-sub">
+              {#if prog && prog.total > 0}
+                <div class="progress-track resource-progress">
+                  <div
+                    class="progress-fill"
+                    style:width="{Math.min(100, Math.round((prog.done / prog.total) * 100))}%"
+                  ></div>
+                </div>
+                <div class="resource-meta small muted">
+                  <span>{formatProgress(prog)}</span>
+                  {#if detail}
+                    <span class="resource-detail">{detail}</span>
+                  {/if}
+                </div>
+              {:else if isBusy(status) && status !== "queued"}
+                <div class="progress-track resource-progress">
+                  <div class="progress-fill indeterminate"></div>
+                </div>
+                {#if detail}
+                  <div class="resource-meta small muted">
+                    <span class="resource-detail">{detail}</span>
+                  </div>
+                {/if}
+              {:else if detail && !errMsg}
+                <div class="resource-meta small muted">
+                  <span class="resource-detail">{detail}</span>
+                </div>
+              {/if}
+
+              {#if errMsg}
+                <p class="small error-text resource-error">{errMsg}</p>
+              {/if}
             </div>
-          {/if}
-          {#if $resourceErrors[item.id]}
-            <p class="small error-text resource-error">{$resourceErrors[item.id]}</p>
-          {/if}
-          {#if item.installable}
-            <button
-              type="button"
-              class="button small-button"
-              class:danger={statusFor(item.id) === "ready"}
-              disabled={isBusy(statusFor(item.id))}
-              onclick={() => handleAction(item)}
-            >
-              {statusFor(item.id) === "ready"
-                ? $t("resources.delete")
-                : $t("resources.install")}
-            </button>
           {/if}
         </div>
       {/each}
     </div>
   {/each}
+
+  <div class="card">
+    <div class="resource-log-header">
+      <h3 class="card-title">
+        {$t("resources.downloadLog")}
+        {#if $resourceLogs.length > 0}
+          <span class="muted small">({$resourceLogs.length})</span>
+        {/if}
+      </h3>
+      <div class="button-row">
+        {#if $resourceLogs.length > 0}
+          <button
+            type="button"
+            class="button small-button secondary"
+            onclick={() => resourceLogs.set([])}
+          >
+            {$t("console.clear")}
+          </button>
+        {/if}
+        <button
+          type="button"
+          class="button small-button"
+          onclick={() => {
+            showLogs = !showLogs;
+          }}
+        >
+          {showLogs ? $t("resources.hideLog") : $t("resources.showLog")}
+        </button>
+      </div>
+    </div>
+    {#if showLogs}
+      <pre class="console-box resource-log-box">{$resourceLogs.length > 0
+          ? $resourceLogs.join("\n")
+          : $t("console.empty")}</pre>
+    {/if}
+  </div>
 </section>

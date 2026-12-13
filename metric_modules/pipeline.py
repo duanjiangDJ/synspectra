@@ -2,12 +2,11 @@ from __future__ import annotations
 
 import contextlib
 import csv
+import gc
 import os
 import shutil
 import time
 from typing import Any
-
-import stanza
 
 from . import event_logger
 from .config import category_language, resolve_language_profile
@@ -81,6 +80,18 @@ def load_stanza_pipeline(config: dict[str, Any], stanza_config: dict[str, Any] |
     cached = _STANZA_PIPELINES.get(key)
     if cached is not None:
         return cached
+    # Keep at most one Stanza model resident in RAM during serial multi-language runs.
+    if _STANZA_PIPELINES:
+        _STANZA_PIPELINES.clear()
+        gc.collect()
+    import stanza
+    try:
+        import torch  # type: ignore
+
+        torch.set_grad_enabled(False)
+    except Exception:
+        pass
+
     event_logger.stage(
         "stanza",
         message="Loading Stanza models ...",

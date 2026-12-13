@@ -19,6 +19,7 @@
     taskRunning,
   } from "../lib/appState";
   import Console from "../components/Console.svelte";
+  import { getBackendPaths } from "../lib/backend";
   import { stageLabel } from "../lib/console";
   import { t } from "../lib/i18n";
   import { languagesInUse } from "../lib/languages";
@@ -61,7 +62,6 @@
 
   async function init(): Promise<void> {
     if (!$backendPaths) {
-      const { getBackendPaths } = await import("../lib/backend");
       backendPaths.set(await getBackendPaths());
     }
     await refreshResourceReadiness();
