@@ -40,7 +40,7 @@ jobs:
         run: |
           if [ "${{ runner.os }}" = "Windows" ]; then
             curl -L "https://github.com/astral-sh/uv/releases/download/0.12.3/uv-x86_64-pc-windows-msvc.zip" -o uv.zip
-            unzip -q uv.zip -d uvbin
+            python -m zipfile -e uv.zip uvbin
             echo "$PWD/uvbin" >> "$GITHUB_PATH"
           else
             curl -L "https://github.com/astral-sh/uv/releases/download/0.12.3/uv-aarch64-apple-darwin.tar.gz" -o uv.tar.gz

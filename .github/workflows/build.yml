@@ -150,7 +150,37 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" --generate-notes \
+          TAG="${{ github.ref_name }}"
+          VER="${TAG#v}"
+          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          cat > release-notes.md <<EOF
+          ## 📥 下载指南 / Download Guide
+
+          ### 1. 软件安装包（必选，按系统下载 1 个）
+
+          | 系统平台 | 安装包文件 | 说明 |
+          | --- | --- | --- |
+          | **Windows (64 位)** | [\`SynSpectra-${VER}-x64-Setup.exe\`](${BASE}/SynSpectra-${VER}-x64-Setup.exe) | 推荐，支持覆盖无损升级 |
+          | **macOS (Apple Silicon M1–M4)** | [\`SynSpectra-${VER}-arm64.dmg\`](${BASE}/SynSpectra-${VER}-arm64.dmg) | M 系列芯片 Mac 推荐 |
+          | **macOS (Intel)** | [\`SynSpectra-${VER}.dmg\`](${BASE}/SynSpectra-${VER}.dmg) | 旧款 Intel 芯片 Mac |
+          | **Linux (通用)** | [\`SynSpectra-${VER}.AppImage\`](${BASE}/SynSpectra-${VER}.AppImage) | 免安装直接运行 |
+          | **Linux (Ubuntu / Debian)** | [\`synspectra-desktop_${VER}_amd64.deb\`](${BASE}/synspectra-desktop_${VER}_amd64.deb) | Debian 系安装包 |
+
+          ### 2. 离线依赖资源包（可选，免联网一键导入）
+
+          > 安装软件后，打开 **「资源」页 →「离线导入」** 选择对应 \`.zip\` 即可免在线下载完成环境配置（支持未安装 Python 时直接导入）。
+
+          | 资源包 | 包含内容 | 适用平台 | 建议 |
+          | --- | --- | --- | --- |
+          | [\`synspectra-core-windows-x64.zip\`](${BASE}/synspectra-core-windows-x64.zip) | Python 3.11 + 全部依赖 + 英文 UDPipe & Stanza | Windows x64 | **Windows 必选**（英文全流程） |
+          | [\`synspectra-core-macos-arm64.zip\`](${BASE}/synspectra-core-macos-arm64.zip) | Python 3.11 + 全部依赖 + 英文 UDPipe & Stanza | macOS arm64 | **Mac M 系列必选**（英文全流程） |
+          | [\`synspectra-zh.zip\`](${BASE}/synspectra-zh.zip) | 中文 UDPipe + 中文 Stanza 模型 | **全平台通用** | 分析中文文本时导入 |
+          | [\`synspectra-neosca-windows-x64.zip\`](${BASE}/synspectra-neosca-windows-x64.zip) | Temurin JRE 17 + Stanford Parser & Tregex | Windows x64 | 需要 NeoSCA/L2SCA 时导入 |
+          | [\`synspectra-neosca-macos-arm64.zip\`](${BASE}/synspectra-neosca-macos-arm64.zip) | Temurin JRE 17 + Stanford Parser & Tregex | macOS arm64 | 需要 NeoSCA/L2SCA 时导入 |
+
+          ---
+          EOF
+          gh release create "$TAG" --notes-file release-notes.md --generate-notes \
             artifacts/synspectra-windows-latest/*.exe \
             artifacts/synspectra-macos-latest/*.dmg \
             artifacts/synspectra-ubuntu-latest/*.deb \
