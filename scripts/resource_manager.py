@@ -374,7 +374,19 @@ def download(
                     "warning",
                     f"Parallel download failed for {url} ({exc}); falling back to single stream.",
                 )
-    _download_single(url, dest, resource_id, expected_size, progress_interval=progress_interval)
+    last_exc: Exception | None = None
+    for attempt in range(3):
+        try:
+            _download_single(url, dest, resource_id, expected_size, progress_interval=progress_interval)
+            return
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 2:
+                wait_sec = 2 * (attempt + 1)
+                event_logger.log("warning", f"Retrying {url} in {wait_sec}s after error: {exc}")
+                time.sleep(wait_sec)
+    if last_exc is not None:
+        raise last_exc
 
 
 def extract_zip_safe(archive_path: str, dest_dir: str) -> None:
@@ -398,10 +410,9 @@ def extract_zip_safe(archive_path: str, dest_dir: str) -> None:
 
 
 def extract_tar_safe(archive_path: str, dest_dir: str) -> None:
+    real_dest = os.path.realpath(dest_dir)
     with tarfile.open(archive_path) as tf:
         for member in tf.getmembers():
-            if member.issym() or member.islnk():
-                raise ValueError(f"Unsafe tar link entry: {member.name}")
             parts = PurePosixPath(member.name.replace("\\", "/")).parts
             if (
                 not parts
@@ -411,12 +422,41 @@ def extract_tar_safe(archive_path: str, dest_dir: str) -> None:
             ):
                 raise ValueError(f"Unsafe tar entry: {member.name}")
             target = os.path.join(dest_dir, *parts)
+            if member.issym():
+                link_target = member.linkname
+                if os.path.isabs(link_target):
+                    raise ValueError(f"Unsafe absolute tar symlink: {member.name} -> {link_target}")
+                resolved = os.path.realpath(os.path.join(os.path.dirname(target), link_target))
+                if resolved != real_dest and not resolved.startswith(real_dest + os.sep):
+                    raise ValueError(f"Unsafe escaping tar symlink: {member.name} -> {link_target}")
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if os.path.lexists(target):
+                    os.remove(target)
+                try:
+                    os.symlink(link_target, target)
+                except OSError:
+                    pass
+                continue
+            if member.islnk():
+                link_parts = PurePosixPath(member.linkname.replace("\\", "/")).parts
+                if not link_parts or link_parts[0] in ("", "/") or ".." in link_parts:
+                    raise ValueError(f"Unsafe tar hardlink: {member.name} -> {member.linkname}")
+                link_src = os.path.join(dest_dir, *link_parts)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if os.path.exists(link_src):
+                    shutil.copyfile(link_src, target)
+                continue
             if member.isdir():
                 os.makedirs(target, exist_ok=True)
             elif member.isfile():
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with tf.extractfile(member) as src, open(target, "wb") as out:
                     shutil.copyfileobj(src, out)
+                if member.mode & 0o111:
+                    try:
+                        os.chmod(target, member.mode & 0o777)
+                    except OSError:
+                        pass
 
 
 def extract_archive(archive_path: str, dest_dir: str) -> None:
