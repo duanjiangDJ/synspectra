@@ -1,0 +1,104 @@
+name: offline-bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing GitHub Release tag to attach offline bundles to (e.g. v1.3.0)"
+        required: true
+        type: string
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  pack-bundles:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x64
+            packs: "core,zh,neosca"
+          - os: macos-14
+            platform: macos-arm64
+            packs: "core,neosca"
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install uv
+        shell: bash
+        run: |
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            curl -L "https://github.com/astral-sh/uv/releases/download/0.12.3/uv-x86_64-pc-windows-msvc.zip" -o uv.zip
+            unzip -q uv.zip -d uvbin
+            echo "$PWD/uvbin" >> "$GITHUB_PATH"
+          else
+            curl -L "https://github.com/astral-sh/uv/releases/download/0.12.3/uv-aarch64-apple-darwin.tar.gz" -o uv.tar.gz
+            tar -xzf uv.tar.gz
+            echo "$PWD/uv-aarch64-apple-darwin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Bootstrap managed Python runtime into data-dir
+        shell: bash
+        run: |
+          DATA_DIR="$PWD/.bundle-data"
+          mkdir -p "$DATA_DIR/runtime" "$DATA_DIR/uv-cache" "$DATA_DIR/venv"
+          export UV_PYTHON_INSTALL_DIR="$DATA_DIR/runtime"
+          export UV_CACHE_DIR="$DATA_DIR/uv-cache"
+          uv python install 3.11
+          uv venv --python 3.11 "$DATA_DIR/venv"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            VENV_PY="$DATA_DIR/venv/Scripts/python.exe"
+          else
+            VENV_PY="$DATA_DIR/venv/bin/python"
+          fi
+          uv pip install --python "$VENV_PY" --require-hashes -r requirements.lock --extra-index-url https://download.pytorch.org/whl/cpu
+          rm -rf "$DATA_DIR/uv-cache"
+          echo '{"completedAt":"ci"}' > "$DATA_DIR/venv/.python_runtime.ready"
+
+      - name: Install all models and NeoSCA resources
+        shell: bash
+        run: |
+          DATA_DIR="$PWD/.bundle-data"
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            VENV_PY="$DATA_DIR/venv/Scripts/python.exe"
+          else
+            VENV_PY="$DATA_DIR/venv/bin/python"
+          fi
+          export PYTHONUTF8=1
+          "$VENV_PY" scripts/resource_manager.py --data-dir "$DATA_DIR" --platform "${{ matrix.platform }}" --mirror official install all
+
+      - name: Pack offline resource bundles
+        shell: bash
+        run: |
+          DATA_DIR="$PWD/.bundle-data"
+          OUT_DIR="$PWD/dist-bundles"
+          mkdir -p "$OUT_DIR"
+          IFS=',' read -ra PACK_LIST <<< "${{ matrix.packs }}"
+          for PACK in "${PACK_LIST[@]}"; do
+            python scripts/pack_offline_bundle.py \
+              --data-dir "$DATA_DIR" \
+              --out-dir "$OUT_DIR" \
+              --pack "$PACK" \
+              --platform "${{ matrix.platform }}"
+          done
+          ls -lh "$OUT_DIR"
+
+      - name: Upload offline bundles to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          TAG="${{ inputs.tag || github.event.release.tag_name }}"
+          echo "Uploading offline bundles to release $TAG..."
+          gh release upload "$TAG" dist-bundles/*.zip --clobber
