@@ -12,6 +12,16 @@ from pathlib import Path
 PLATFORM_SPECIFIC_RESOURCES = {"python", "jre"}
 
 PACK_PRESETS: dict[str, list[str]] = {
+    "full": [
+        "python",
+        "udpipe_model",
+        "stanza_model",
+        "udpipe_model_zh",
+        "stanza_model_zh",
+        "jre",
+        "stanford_parser",
+        "stanford_tregex",
+    ],
     "core": ["python", "udpipe_model", "stanza_model"],
     "zh": ["udpipe_model_zh", "stanza_model_zh"],
     "neosca": ["jre", "stanford_parser", "stanford_tregex"],
@@ -161,7 +171,7 @@ def main() -> int:
     )
     parser.add_argument(
         "--pack",
-        choices=("core", "zh", "neosca", "all"),
+        choices=("full", "core", "zh", "neosca", "all"),
         default="all",
         help="Which preset bundle(s) to generate.",
     )

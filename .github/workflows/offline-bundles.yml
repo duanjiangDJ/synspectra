@@ -4,27 +4,55 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing GitHub Release tag to attach offline bundles to (e.g. v1.3.0)"
+        description: "Permanent GitHub Release tag for offline resource bundles (default: resources-v1)"
         required: true
+        default: "resources-v1"
         type: string
-  release:
-    types: [published]
 
 permissions:
   contents: write
 
 jobs:
+  ensure-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure permanent resources release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" \
+              --title "SynSpectra Offline Resources ($TAG)" \
+              --notes "Permanent hosting release for SynSpectra offline dependency & model bundles (referenced by software releases)."
+          fi
+
   pack-bundles:
+    needs: ensure-release
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
             platform: windows-x64
-            packs: "core,zh,neosca"
+            uv_target: x86_64-pc-windows-msvc
+            uv_ext: zip
+            packs: "full,core,zh,neosca"
           - os: macos-14
             platform: macos-arm64
-            packs: "core,neosca"
+            uv_target: aarch64-apple-darwin
+            uv_ext: tar.gz
+            packs: "full,core,neosca"
+          - os: macos-15-intel
+            platform: macos-x64
+            uv_target: x86_64-apple-darwin
+            uv_ext: tar.gz
+            packs: "full,core,neosca"
+          - os: ubuntu-latest
+            platform: linux-x64
+            uv_target: x86_64-unknown-linux-gnu
+            uv_ext: tar.gz
+            packs: "full,core,neosca"
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -38,14 +66,15 @@ jobs:
       - name: Install uv
         shell: bash
         run: |
-          if [ "${{ runner.os }}" = "Windows" ]; then
-            curl -L "https://github.com/astral-sh/uv/releases/download/0.12.3/uv-x86_64-pc-windows-msvc.zip" -o uv.zip
+          URL="https://github.com/astral-sh/uv/releases/download/0.12.3/uv-${{ matrix.uv_target }}.${{ matrix.uv_ext }}"
+          if [ "${{ matrix.uv_ext }}" = "zip" ]; then
+            curl -L "$URL" -o uv.zip
             python -m zipfile -e uv.zip uvbin
             echo "$PWD/uvbin" >> "$GITHUB_PATH"
           else
-            curl -L "https://github.com/astral-sh/uv/releases/download/0.12.3/uv-aarch64-apple-darwin.tar.gz" -o uv.tar.gz
+            curl -L "$URL" -o uv.tar.gz
             tar -xzf uv.tar.gz
-            echo "$PWD/uv-aarch64-apple-darwin" >> "$GITHUB_PATH"
+            echo "$PWD/uv-${{ matrix.uv_target }}" >> "$GITHUB_PATH"
           fi
 
       - name: Bootstrap managed Python runtime into data-dir
@@ -94,11 +123,11 @@ jobs:
           done
           ls -lh "$OUT_DIR"
 
-      - name: Upload offline bundles to GitHub Release
+      - name: Upload offline bundles to permanent GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          TAG="${{ inputs.tag || github.event.release.tag_name }}"
+          TAG="${{ inputs.tag }}"
           echo "Uploading offline bundles to release $TAG..."
           gh release upload "$TAG" dist-bundles/*.zip --clobber

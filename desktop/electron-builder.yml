@@ -38,7 +38,6 @@ mac:
   icon: build/icon.png
 linux:
   target:
-    - deb
     - AppImage
   category: Education
   icon: build/icon.png

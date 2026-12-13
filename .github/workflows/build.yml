@@ -152,36 +152,30 @@ jobs:
         run: |
           TAG="${{ github.ref_name }}"
           VER="${TAG#v}"
-          BASE="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          APP_GH="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+          APP_CN="https://gh-proxy.org/${APP_GH}"
+          RES_TAG="resources-v1"
+          RES_GH="https://github.com/${{ github.repository }}/releases/download/${RES_TAG}"
+          RES_CN="https://gh-proxy.org/${RES_GH}"
           cat > release-notes.md <<EOF
           ## 📥 下载指南 / Download Guide
 
-          ### 1. 软件安装包（必选，按系统下载 1 个）
+          > **使用提示**：先下载对应系统的 **软件安装包**；如在线安装依赖较慢，可直接下载同行的 **离线依赖包**，打开软件进入 **「资源」页 →「离线导入」** 选择 \`.zip\` 即可一键就绪（无需先装 Python）。
+          >
+          > **Quick Start**: Download the **App Installer** for your OS. For offline setup, download any **Offline Bundle** from the same row and import the \`.zip\` under **Resources → Offline import** (no pre-installed Python required).
 
-          | 系统平台 | 安装包文件 | 说明 |
-          | --- | --- | --- |
-          | **Windows (64 位)** | [\`SynSpectra-${VER}-x64-Setup.exe\`](${BASE}/SynSpectra-${VER}-x64-Setup.exe) | 推荐，支持覆盖无损升级 |
-          | **macOS (Apple Silicon M1–M4)** | [\`SynSpectra-${VER}-arm64.dmg\`](${BASE}/SynSpectra-${VER}-arm64.dmg) | M 系列芯片 Mac 推荐 |
-          | **macOS (Intel)** | [\`SynSpectra-${VER}.dmg\`](${BASE}/SynSpectra-${VER}.dmg) | 旧款 Intel 芯片 Mac |
-          | **Linux (通用)** | [\`SynSpectra-${VER}.AppImage\`](${BASE}/SynSpectra-${VER}.AppImage) | 免安装直接运行 |
-          | **Linux (Ubuntu / Debian)** | [\`synspectra-desktop_${VER}_amd64.deb\`](${BASE}/synspectra-desktop_${VER}_amd64.deb) | Debian 系安装包 |
-
-          ### 2. 离线依赖资源包（可选，免联网一键导入）
-
-          > 安装软件后，打开 **「资源」页 →「离线导入」** 选择对应 \`.zip\` 即可免在线下载完成环境配置（支持未安装 Python 时直接导入）。
-
-          | 资源包 | 包含内容 | 适用平台 | 建议 |
-          | --- | --- | --- | --- |
-          | [\`synspectra-core-windows-x64.zip\`](${BASE}/synspectra-core-windows-x64.zip) | Python 3.11 + 全部依赖 + 英文 UDPipe & Stanza | Windows x64 | **Windows 必选**（英文全流程） |
-          | [\`synspectra-core-macos-arm64.zip\`](${BASE}/synspectra-core-macos-arm64.zip) | Python 3.11 + 全部依赖 + 英文 UDPipe & Stanza | macOS arm64 | **Mac M 系列必选**（英文全流程） |
-          | [\`synspectra-zh.zip\`](${BASE}/synspectra-zh.zip) | 中文 UDPipe + 中文 Stanza 模型 | **全平台通用** | 分析中文文本时导入 |
-          | [\`synspectra-neosca-windows-x64.zip\`](${BASE}/synspectra-neosca-windows-x64.zip) | Temurin JRE 17 + Stanford Parser & Tregex | Windows x64 | 需要 NeoSCA/L2SCA 时导入 |
-          | [\`synspectra-neosca-macos-arm64.zip\`](${BASE}/synspectra-neosca-macos-arm64.zip) | Temurin JRE 17 + Stanford Parser & Tregex | macOS arm64 | 需要 NeoSCA/L2SCA 时导入 |
+          | 系统平台 / Platform | 软件安装包 / Installer | 依赖全套（一站式） / Full Bundle | 仅核心依赖（Python+英文） / Core | 仅中文模型 / Chinese | 仅 NeoSCA / NeoSCA |
+          | --- | --- | --- | --- | --- | --- |
+          | **Windows (x64)** | [国内镜像](${APP_CN}/SynSpectra-${VER}-x64-Setup.exe) / [GitHub](${APP_GH}/SynSpectra-${VER}-x64-Setup.exe) | [国内镜像](${RES_CN}/synspectra-full-windows-x64.zip) / [GitHub](${RES_GH}/synspectra-full-windows-x64.zip) | [国内镜像](${RES_CN}/synspectra-core-windows-x64.zip) / [GitHub](${RES_GH}/synspectra-core-windows-x64.zip) | [国内镜像](${RES_CN}/synspectra-zh.zip) / [GitHub](${RES_GH}/synspectra-zh.zip) | [国内镜像](${RES_CN}/synspectra-neosca-windows-x64.zip) / [GitHub](${RES_GH}/synspectra-neosca-windows-x64.zip) |
+          | **macOS (Apple Silicon / arm64)** | [国内镜像](${APP_CN}/SynSpectra-${VER}-arm64.dmg) / [GitHub](${APP_GH}/SynSpectra-${VER}-arm64.dmg) | [国内镜像](${RES_CN}/synspectra-full-macos-arm64.zip) / [GitHub](${RES_GH}/synspectra-full-macos-arm64.zip) | [国内镜像](${RES_CN}/synspectra-core-macos-arm64.zip) / [GitHub](${RES_GH}/synspectra-core-macos-arm64.zip) | [国内镜像](${RES_CN}/synspectra-zh.zip) / [GitHub](${RES_GH}/synspectra-zh.zip) | [国内镜像](${RES_CN}/synspectra-neosca-macos-arm64.zip) / [GitHub](${RES_GH}/synspectra-neosca-macos-arm64.zip) |
+          | **macOS (Intel / x64)** | [国内镜像](${APP_CN}/SynSpectra-${VER}.dmg) / [GitHub](${APP_GH}/SynSpectra-${VER}.dmg) | [国内镜像](${RES_CN}/synspectra-full-macos-x64.zip) / [GitHub](${RES_GH}/synspectra-full-macos-x64.zip) | [国内镜像](${RES_CN}/synspectra-core-macos-x64.zip) / [GitHub](${RES_GH}/synspectra-core-macos-x64.zip) | [国内镜像](${RES_CN}/synspectra-zh.zip) / [GitHub](${RES_GH}/synspectra-zh.zip) | [国内镜像](${RES_CN}/synspectra-neosca-macos-x64.zip) / [GitHub](${RES_GH}/synspectra-neosca-macos-x64.zip) |
+          | **Linux (x64 AppImage)** | [国内镜像](${APP_CN}/SynSpectra-${VER}.AppImage) / [GitHub](${APP_GH}/SynSpectra-${VER}.AppImage) | [国内镜像](${RES_CN}/synspectra-full-linux-x64.zip) / [GitHub](${RES_GH}/synspectra-full-linux-x64.zip) | [国内镜像](${RES_CN}/synspectra-core-linux-x64.zip) / [GitHub](${RES_GH}/synspectra-core-linux-x64.zip) | [国内镜像](${RES_CN}/synspectra-zh.zip) / [GitHub](${RES_GH}/synspectra-zh.zip) | [国内镜像](${RES_CN}/synspectra-neosca-linux-x64.zip) / [GitHub](${RES_GH}/synspectra-neosca-linux-x64.zip) |
 
           ---
+
+          ## 📝 更新日志 / Changelog
           EOF
           gh release create "$TAG" --notes-file release-notes.md --generate-notes \
             artifacts/synspectra-windows-latest/*.exe \
             artifacts/synspectra-macos-latest/*.dmg \
-            artifacts/synspectra-ubuntu-latest/*.deb \
             artifacts/synspectra-ubuntu-latest/*.AppImage
